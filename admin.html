@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Admin</title>
+<link rel="stylesheet" href="style.css">
+<meta name="robots" content="noindex">
+</head>
+<body>
+<main class="wrap">
+<header><h1>Admin panel</h1><button class="ghost" id="out" hidden>Logout</button></header>
+<form id="login" class="panel" hidden style="max-width:400px;margin:auto">
+  <label>Email<input name="email" type="email" required></label>
+  <label>Password<input name="pass" type="password" required></label>
+  <p><button>Login karein</button></p>
+</form>
+<div id="main" hidden>
+  <nav class="row" style="margin-bottom:12px"><button data-tab="orders">Orders</button><button class="ghost" data-tab="products">Products</button><button class="ghost" data-tab="team">Employees</button></nav>
+
+  <section data-view="orders" class="panel">
+    <div class="filters"><input id="oq" type="search" placeholder="Order, naam, phone ya ID" aria-label="Order talash"><select id="os" aria-label="Status"><option value="">Sab</option><option value="pending">Uncomplete</option><option value="completed">Complete</option><option value="cancelled">Cancel</option></select></div>
+    <div class="scroll"><table><thead><tr><th>Order</th><th>Customer</th><th>Amount</th><th>Status</th></tr></thead><tbody id="orows"></tbody></table></div>
+  </section>
+
+  <section data-view="products" hidden>
+    <form class="panel" id="pform">
+      <h2 id="ptitle">Naya product</h2>
+      <input type="hidden" name="id">
+      <label>Naam<input name="n" required maxlength="100"></label>
+      <label>Price<input name="p" type="number" min="1" required></label>
+      <label>Commission (har piece par)<input name="c" type="number" min="0" required></label>
+      <label>Category<input name="cat" maxlength="40"></label>
+      <label>Picture<input name="file" type="file" accept="image/*"></label>
+      <p class="row"><button id="psave">Product save karein</button><button type="reset" class="ghost">Saaf karein</button></p>
+    </form>
+    <details class="panel"><summary>Aik sath bohot se products add karein</summary>
+      <p>Har line: naam, price, commission, category, picture link (link optional). Naam mein comma na likhein.</p>
+      <textarea id="bulk" rows="6" placeholder="Ladies Bag, 1500, 200, Bags"></textarea>
+      <p><button id="bulkbtn">Sab add karein</button></p>
+    </details>
+    <div class="panel"><input id="pq" type="search" placeholder="Product talash karein" aria-label="Product talash"><p id="pcount"></p><div class="scroll"><table><tbody id="prows"></tbody></table></div></div>
+  </section>
+
+  <section data-view="team" hidden>
+    <form class="panel" id="eform">
+      <h2>Employee add karein</h2>
+      <label>ID number<input name="empId" type="number" min="1" required></label>
+      <label>Naam (khali chor sakte hain, woh khud bharega)<input name="name"></label>
+      <label>WhatsApp<input name="phone"></label>
+      <label>Email<input name="email" type="email"></label>
+      <p class="row"><button>Employee add karein</button></p>
+    </form>
+    <div class="panel row">Aik sath IDs banayein: <input id="from" type="number" value="1" style="width:90px" aria-label="ID se"> se <input id="to" type="number" value="200" style="width:90px" aria-label="ID tak"><button id="many">IDs banayein</button></div>
+    <div class="panel scroll"><table><tbody id="erows"></tbody></table></div>
+  </section>
+</div>
+</main>
+<script type="module">
+import { app, db, doc, collection, getDoc, onSnapshot, setDoc, updateDoc, writeBatch, deleteField, query, orderBy, limit, $, esc, money, img, toast, api, CURRENCY } from "./common.js";
+import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+
+const auth = getAuth(app);
+let orders = [], team = {}, items = {}, comm = {}, subs = [];
+const catRef = doc(db, "catalog", "main"), comRef = doc(db, "private", "commissions");
+const newId = () => "P" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const run = async (fn, ok) => { try { await fn(); if (ok) toast(ok); } catch (e) { console.error(e); toast("Nahi hua: " + e.message); } };
+
+$("#login").onsubmit = e => { e.preventDefault(); const f = e.target; run(() => signInWithEmailAndPassword(auth, f.email.value, f.pass.value)); };
+$("#out").onclick = () => signOut(auth);
+
+onAuthStateChanged(auth, user => {
+  $("#login").hidden = !!user; $("#main").hidden = $("#out").hidden = !user;
+  subs.forEach(u => u()); subs = [];
+  if (!user) return;
+  const err = e => toast("Data load nahi hua: " + e.code);
+  subs = [
+    onSnapshot(query(collection(db, "orders"), orderBy("t", "desc"), limit(500)), s => { orders = s.docs.map(d => ({ id: d.id, ...d.data() })); drawOrders(); }, err),
+    onSnapshot(collection(db, "employees"), s => { team = {}; s.forEach(d => team[d.id] = d.data()); drawTeam(); drawOrders(); }, err),
+    onSnapshot(catRef, s => { items = s.data()?.items || {}; drawProducts(); }, err),
+    onSnapshot(comRef, s => { comm = s.data()?.items || {}; drawProducts(); }, err)
+  ];
+});
+
+document.querySelector("nav").onclick = e => {
+  const t = e.target.dataset.tab; if (!t) return;
+  document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("ghost", b.dataset.tab !== t));
+  document.querySelectorAll("[data-view]").forEach(v => v.hidden = v.dataset.view !== t);
+};
+
+/* Orders */
+function drawOrders() {
+  const q = $("#oq").value.toLowerCase(), s = $("#os").value;
+  const opt = (v, l, cur) => `<option value="${v}" ${v === cur ? "selected" : ""}>${l}</option>`;
+  $("#orows").innerHTML = orders.filter(o => (!s || o.status === s) && [o.id, o.name, o.phone, o.empId, o.product].join(" ").toLowerCase().includes(q)).map(o => `
+    <tr><td>${esc(o.product)} x${esc(o.qty)}<br><small>${esc(o.id)}, ${new Date(o.t).toLocaleString()}<br>${o.empId ? "Employee ID " + esc(o.empId) : "Direct"}</small></td>
+    <td>${esc(o.name)}<br><a href="https://wa.me/${esc(o.phone.replace(/\D/g, "").replace(/^0/, "92"))}" target="_blank" rel="noopener">${esc(o.phone)}</a><br><small>${esc(o.address)}, ${esc(o.city)} ${esc(o.note)}</small></td>
+    <td>${esc(money(o.total))}<br><small>Com. ${esc(money(o.commission))}</small></td>
+    <td><select data-id="${esc(o.id)}" aria-label="Status">${opt("pending", "Uncomplete", o.status)}${opt("completed", "Complete", o.status)}${opt("cancelled", "Cancel", o.status)}</select></td></tr>`).join("") || `<tr><td colspan="4">Koi order nahi.</td></tr>`;
+}
+$("#oq").oninput = $("#os").onchange = drawOrders;
+$("#orows").onchange = e => {
+  const o = orders.find(x => x.id === e.target.dataset.id), status = e.target.value;
+  run(async () => {
+    const b = writeBatch(db);
+    b.update(doc(db, "orders", o.id), { status });
+    if (o.key) b.set(doc(db, "portals", o.key, "sales", o.id), { status }, { merge: true });
+    await b.commit();
+  }, "Status badal diya");
+};
+
+/* Products */
+function drawProducts() {
+  const q = $("#pq").value.toLowerCase();
+  const list = Object.entries(items).filter(([, p]) => p.n.toLowerCase().includes(q));
+  $("#pcount").textContent = Object.keys(items).length + " products";
+  $("#prows").innerHTML = list.slice(0, 100).map(([id, p]) => `<tr><td>${p.img ? `<img src="${esc(img(p.img))}" width="48" height="48" alt="">` : ""}</td><td>${esc(p.n)}<br><small>${esc(money(p.p))}, com. ${esc(money(comm[id]))}</small></td><td><button class="ghost" data-edit="${id}">Edit</button> <button class="ghost" data-del="${id}">Delete</button></td></tr>`).join("");
+}
+$("#pq").oninput = drawProducts;
+
+// Picture chhoti kar ke Apps Script ke zariye Google Drive par upload
+async function upload(file) {
+  const bmp = await createImageBitmap(file), r = Math.min(1, 800 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas"); c.width = bmp.width * r; c.height = bmp.height * r;
+  const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(bmp, 0, 0, c.width, c.height);
+  const res = await api({ action: "upload", token: await auth.currentUser.getIdToken(), data: c.toDataURL("image/jpeg", .8).split(",")[1] });
+  return res.id;
+}
+
+$("#pform").onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target; $("#psave").disabled = true;
+  await run(async () => {
+    const id = f.elements.id.value || newId(), old = items[id];
+    const image = f.file.files[0] ? await upload(f.file.files[0]) : old?.img || "";
+    const b = writeBatch(db);
+    b.set(catRef, { items: { [id]: { n: f.n.value.trim(), p: +f.p.value, cat: f.cat.value.trim(), img: image, t: old?.t || Date.now() } } }, { merge: true });
+    b.set(comRef, { items: { [id]: +f.c.value } }, { merge: true });
+    await b.commit(); f.reset();
+  }, "Product save ho gaya");
+  $("#psave").disabled = false;
+};
+$("#pform").onreset = () => { $("#pform").elements.id.value = ""; $("#ptitle").textContent = "Naya product"; };
+
+$("#prows").onclick = e => {
+  const { edit, del } = e.target.dataset;
+  if (edit) {
+    const f = $("#pform"), p = items[edit];
+    f.reset(); f.elements.id.value = edit; f.n.value = p.n; f.p.value = p.p; f.c.value = comm[edit] || 0; f.cat.value = p.cat;
+    $("#ptitle").textContent = "Product edit karein"; f.scrollIntoView();
+  }
+  if (del && confirm("Yeh product delete karein?")) run(async () => {
+    const b = writeBatch(db);
+    b.update(catRef, { ["items." + del]: deleteField() });
+    b.set(comRef, { items: { [del]: deleteField() } }, { merge: true });
+    await b.commit();
+  }, "Delete ho gaya");
+};
+
+$("#bulkbtn").onclick = () => run(async () => {
+  const add = {}, coms = {};
+  $("#bulk").value.split("\n").filter(l => l.trim()).forEach((line, i) => {
+    const [n, p, c, cat = "", image = ""] = line.split(",").map(s => s.trim());
+    if (!n || !(+p > 0) || !(+c >= 0)) throw new Error("Line " + (i + 1) + " theek karein");
+    const id = newId(); add[id] = { n, p: +p, cat, img: image, t: Date.now() - i }; coms[id] = +c;
+  });
+  if (Object.keys(items).length + Object.keys(add).length > 1500) throw new Error("Hadd 1500 products hai");
+  const b = writeBatch(db);
+  b.set(catRef, { items: add }, { merge: true }); b.set(comRef, { items: coms }, { merge: true });
+  await b.commit(); $("#bulk").value = "";
+}, "Products add ho gaye");
+
+/* Employees */
+const portalLink = key => new URL("portal.html?k=" + key, location.href).href;
+function addEmp(b, empId, name = "", phone = "", email = "") {
+  const key = crypto.randomUUID().replace(/-/g, "");
+  b.set(doc(db, "employees", String(empId)), { key });
+  b.set(doc(db, "portals", key), { empId: String(empId), name, phone, email, active: true });
+}
+$("#eform").onsubmit = e => {
+  e.preventDefault(); const f = e.target, id = String(+f.empId.value);
+  run(async () => {
+    if (team[id]) throw new Error("Yeh ID pehle se hai");
+    const b = writeBatch(db); addEmp(b, id, f.elements.name.value, f.phone.value, f.email.value); await b.commit(); f.reset();
+  }, "Employee add ho gaya");
+};
+$("#many").onclick = () => run(async () => {
+  const from = +$("#from").value, to = +$("#to").value;
+  if (from < 1 || to < from || to - from >= 200) throw new Error("Aik dafa mein 1 se 200 IDs");
+  const b = writeBatch(db);
+  for (let i = from; i <= to; i++) if (!team[i]) addEmp(b, i);
+  await b.commit();
+}, "IDs ban gayin");
+
+async function drawTeam() {
+  $("#erows").innerHTML = Object.keys(team).sort((a, b) => a - b).map(id => `<tr><td><b>ID ${esc(id)}</b></td><td><button class="ghost" data-copy="${id}">Portal link copy</button> <button class="ghost" data-view-id="${id}">Dekhein</button> <button class="ghost" data-block="${id}">Band / chalu</button></td></tr>`).join("") || "<tr><td>Abhi koi employee nahi.</td></tr>";
+}
+$("#erows").onclick = e => {
+  const { copy, viewId, block } = e.target.dataset;
+  if (copy) navigator.clipboard.writeText(portalLink(team[copy].key)).then(() => toast("ID " + copy + " ka link copy ho gaya"));
+  if (viewId) window.open(portalLink(team[viewId].key), "_blank");
+  if (block) run(async () => {
+    const r = doc(db, "portals", team[block].key), active = !(await getDoc(r)).data().active;
+    await updateDoc(r, { active }); toast("ID " + block + (active ? " chalu" : " band"));
+  });
+};
+</script>
+</body></html>

@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shop</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="wrap">
+<header><h1 data-shop></h1><a class="btn ghost" id="wa" target="_blank" rel="noopener">WhatsApp karein</a></header>
+<div class="filters">
+  <input id="q" type="search" placeholder="Product talash karein" aria-label="Product talash karein">
+  <select id="cat" aria-label="Category"><option value="">Sab categories</option></select>
+</div>
+<div class="grid" id="grid"><p>Products load ho rahe hain...</p></div>
+<p style="text-align:center"><button class="ghost" id="more" hidden>Aur dikhayein</button></p>
+</main>
+
+<dialog id="dlg">
+<form id="form">
+  <h2 id="pname"></h2>
+  <p id="total" style="font-weight:700"></p>
+  <label>Aap ka naam<input name="name" required maxlength="60" autocomplete="name"></label>
+  <label>Mobile / WhatsApp number<input name="phone" required inputmode="tel" pattern="[0-9+ \-]{10,16}" autocomplete="tel"></label>
+  <label>Shehar<input name="city" required maxlength="40"></label>
+  <label>Mukammal address<textarea name="address" required maxlength="300" rows="2"></textarea></label>
+  <label>Tadaad<input name="qty" type="number" min="1" max="50" value="1" required></label>
+  <label>Note (size, color waghera)<input name="note" maxlength="200"></label>
+  <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+  <p class="row"><button id="send">Order bhejein</button><button type="button" class="ghost" id="close">Band karein</button></p>
+</form>
+</dialog>
+
+<script type="module">
+import { db, doc, getDoc, $, esc, money, img, toast, api, SHOP_WHATSAPP } from "./common.js";
+
+// Employee ke link (?ref=101) ko 30 din yaad rakhta hai
+let ref = new URLSearchParams(location.search).get("ref");
+try {
+  if (ref) localStorage.setItem("ref", JSON.stringify({ id: ref, t: Date.now() }));
+  else { const s = JSON.parse(localStorage.getItem("ref")); if (s && Date.now() - s.t < 2592e6) ref = s.id; }
+} catch {}
+
+$("#wa").href = "https://wa.me/" + SHOP_WHATSAPP;
+let all = [], shown = 40, current;
+
+function draw() {
+  const q = $("#q").value.toLowerCase(), c = $("#cat").value;
+  const list = all.filter(p => (!c || p.cat === c) && p.n.toLowerCase().includes(q));
+  $("#grid").innerHTML = list.slice(0, shown).map(p => `
+    <article class="item">
+      ${p.img ? `<img loading="lazy" src="${esc(img(p.img))}" alt="${esc(p.n)}">` : `<div class="noimg"></div>`}
+      <div><h3>${esc(p.n)}</h3><span class="price">${esc(money(p.p))}</span><button data-id="${esc(p.id)}">Order karein</button></div>
+    </article>`).join("") || "<p>Koi product nahi mila.</p>";
+  $("#more").hidden = list.length <= shown;
+}
+
+const total = () => $("#total").textContent = "Total: " + money(current.p * ($("#form").qty.value || 1));
+
+$("#grid").onclick = e => {
+  const id = e.target.dataset.id; if (!id) return;
+  current = all.find(p => p.id === id);
+  $("#pname").textContent = current.n;
+  $("#form").qty.value = 1; total(); $("#dlg").showModal();
+};
+$("#close").onclick = () => $("#dlg").close();
+$("#form").qty.oninput = total;
+$("#q").oninput = $("#cat").onchange = () => { shown = 40; draw(); };
+$("#more").onclick = () => { shown += 40; draw(); };
+
+$("#form").onsubmit = async e => {
+  e.preventDefault();
+  $("#send").disabled = true; $("#send").textContent = "Bhej rahe hain...";
+  try {
+    const d = Object.fromEntries(new FormData(e.target));
+    const r = await api({ action: "order", ...d, pid: current.id, ref: ref || "" });
+    e.target.reset(); $("#dlg").close();
+    toast("Order bhej diya gaya. Order no: " + r.orderId);
+  } catch (err) { toast(err.message); }
+  $("#send").disabled = false; $("#send").textContent = "Order bhejein";
+};
+
+try {
+  const snap = await getDoc(doc(db, "catalog", "main"));
+  all = Object.entries(snap.data()?.items || {}).map(([id, p]) => ({ id, ...p })).sort((a, b) => b.t - a.t);
+  [...new Set(all.map(p => p.cat).filter(Boolean))].sort().forEach(c => $("#cat").add(new Option(c, c)));
+  draw();
+} catch (err) { $("#grid").innerHTML = "<p>Products load nahi huay. Internet check kar ke page refresh karein.</p>"; console.error(err); }
+</script>
+</body></html>
