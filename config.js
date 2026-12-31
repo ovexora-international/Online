@@ -1,7 +1,7 @@
 // SIRF YEH FILE EDIT KAREIN (README dekhein)
 export const firebaseConfig = {
   apiKey: "YAHAN_API_KEY",
-  authDomain: "YOUR_PROJECT.firebaseapp.com",
+  authDomain: "shop-vexorainternational.firebaseapp.com",
   projectId: "YOUR_PROJECT",
   appId: "1:726692475929:web:7a2d8c731fd78d0c462688"
 };
