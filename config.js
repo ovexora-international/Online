@@ -5,9 +5,9 @@ export const firebaseConfig = {
   projectId: "YOUR_PROJECT",
   appId: "YAHAN_APP_ID"
 };
-export const SCRIPT_URL = "YAHAN_APPS_SCRIPT_WEB_APP_URL";
+export const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyfpSeNaddN-CYQ1_cSU0BJ6tXqTl4TSDonAxyoEM343OteNrL9jIy-hOSTGKlaEFfHCw/exec";
 export const SHOP_NAME = "Vexora Marketplace";
-export const SHOP_WHATSAPP = "923001234567"; // 92 ke sath, bina +
+export const SHOP_WHATSAPP = "923189309729"; // 92 ke sath, bina +
 export const CURRENCY = "Rs";
 
 // Jab tak upar ki values na bharein, site saaf message dikhati hai
