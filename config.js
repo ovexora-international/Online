@@ -3,7 +3,7 @@ export const firebaseConfig = {
   apiKey: "YAHAN_API_KEY",
   authDomain: "YOUR_PROJECT.firebaseapp.com",
   projectId: "YOUR_PROJECT",
-  appId: "YAHAN_APP_ID"
+  appId: "1:726692475929:web:7a2d8c731fd78d0c462688"
 };
 export const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyfpSeNaddN-CYQ1_cSU0BJ6tXqTl4TSDonAxyoEM343OteNrL9jIy-hOSTGKlaEFfHCw/exec";
 export const SHOP_NAME = "Vexora Marketplace";
