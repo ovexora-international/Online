@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://*.googleapis.com https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+<link rel="icon" href="logo.png">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My Portal</title>
+<link rel="stylesheet" href="style.css">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+</head>
+<body>
+<main class="wrap">
+<p id="msg">Loading portal...</p>
+<div id="main" hidden>
+  <section class="idcard" id="card"></section>
+  <section class="panel">
+    <h2>Your selling link</h2>
+    <input id="link" readonly aria-label="Selling link">
+    <p class="row"><button id="copy">Copy link</button><a class="btn ghost" id="share" target="_blank" rel="noopener">Share on WhatsApp</a><a class="btn ghost" id="open">Open shop</a></p>
+  </section>
+  <section class="panel">
+    <h2>My details</h2>
+    <form id="profile">
+      <label>Name<input name="name" required maxlength="60"></label>
+      <label>WhatsApp number<input name="phone" required maxlength="20" inputmode="tel"></label>
+      <label>Email<input name="email" type="email" maxlength="80"></label>
+      <p><button>Save details</button></p>
+    </form>
+  </section>
+  <section class="panel">
+    <h2>My orders</h2>
+    <div class="scroll"><table><thead><tr><th>Order</th><th>Status</th><th>Sale</th><th>Commission</th></tr></thead><tbody id="rows"></tbody></table></div>
+  </section>
+</div>
+</main>
+<script type="module">
+import { db, doc, collection, onSnapshot, updateDoc, writeBatch, $, esc, money, toast, SHOP_NAME, READY } from "./common.js";
+
+const key = new URLSearchParams(location.search).get("k");
+const fail = () => { $("#main").hidden = true; $("#msg").hidden = false; $("#msg").textContent = "This portal link is not valid. Ask the admin for your link."; };
+let me, sales = [], filled = false;
+
+function card() {
+  if (!me) return;
+  const sum = (s, f) => sales.filter(x => x.status === s).reduce((a, x) => a + x[f], 0);
+  const count = s => sales.filter(x => x.status === s).length;
+  $("#card").innerHTML = `
+    <div class="top"><div><h2>${esc(me.name || "Add your name")}</h2><p>${esc(me.phone)}</p><p>${esc(me.email)}</p><p>${esc(SHOP_NAME)}</p></div><div class="idno">ID ${esc(me.empId)}</div></div>
+    <div class="money">
+      <div>Completed commission<strong>${esc(money(sum("completed", "commission")))}</strong>${count("completed")} orders, sale ${esc(money(sum("completed", "total")))}</div>
+      <div>Pending commission<strong>${esc(money(sum("pending", "commission")))}</strong>${count("pending")} orders, sale ${esc(money(sum("pending", "total")))}</div>
+    </div>`;
+}
+
+if (!READY) $("#msg").textContent = "The portal is being set up.";
+else if (!key || key.includes("/")) fail(); else {
+  onSnapshot(doc(db, "portals", key), s => {
+    me = s.data();
+    if (!me || me.active === false) return fail();
+    $("#msg").hidden = true; $("#main").hidden = false;
+    if (!filled) { const f = $("#profile"); f.elements.name.value = me.name; f.phone.value = me.phone; f.email.value = me.email; filled = true; }
+    const link = new URL("index.html?ref=" + encodeURIComponent(me.empId), location.href).href;
+    $("#link").value = link; $("#open").href = link;
+    $("#share").href = "https://wa.me/?text=" + encodeURIComponent(SHOP_NAME + " - order here: " + link);
+    card();
+  }, fail);
+
+  onSnapshot(collection(db, "portals", key, "sales"), s => {
+    sales = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => b.t - a.t);
+    const label = { pending: "Pending", completed: "Completed", cancelled: "Cancelled" };
+    $("#rows").innerHTML = sales.map(o => `<tr><td>${esc(o.product)}${o.multi ? "" : " x" + esc(o.qty)}<br><small>${esc(o.id)}, ${new Date(o.t).toLocaleDateString()}</small></td><td class="${esc(o.status)}">${label[o.status]}</td><td>${esc(money(o.total))}</td><td>${esc(money(o.commission))}</td></tr>`).join("") || `<tr><td colspan="4">No orders yet. Share your link.</td></tr>`;
+    card();
+  }, fail);
+}
+
+$("#copy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("#link").value); toast("Link copied"); }
+  catch { $("#link").select(); toast("Press and hold the link to copy"); }
+};
+$("#profile").onsubmit = async e => {
+  e.preventDefault();
+  const d = Object.fromEntries(new FormData(e.target));
+  d.phone = d.phone.trim();
+  if (!/^[0-9+ \-]{10,20}$/.test(d.phone) || d.phone.replace(/\D/g, "").length < 10) return toast("Enter a valid WhatsApp number, e.g. 03001234567");
+  try {
+    const b = writeBatch(db);
+    b.update(doc(db, "portals", key), d);
+    b.set(doc(db, "wa", String(me.empId)), { phone: d.phone });
+    await b.commit(); toast("Details saved");
+  }
+  catch { toast("Not saved. Please try again"); }
+};
+</script>
+</body></html>

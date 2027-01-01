@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://*.googleapis.com https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+<link rel="icon" href="logo.png">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vexora Marketplace | Shop online anytime, anywhere</title>
+<meta name="description" content="Vexora Marketplace: electronics, fashion, beauty, home, gifts and much more.">
+<meta property="og:title" content="Vexora Marketplace">
+<meta property="og:image" content="https://shop.vexorainternational.online/banner.jpg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar"><a class="brand" href="index.html"><img src="logo.png" alt="" width="44" height="44"><span data-shop>Vexora Marketplace</span></a><div class="actions"><a class="btn wa" id="wa" target="_blank" rel="noopener">WhatsApp</a><button type="button" id="cartbtn">Cart <span class="badge" id="count">0</span></button></div></header>
+<main class="wrap">
+<h1 class="sr">Vexora Marketplace: online shopping</h1>
+<a href="#shop" class="hero"><img src="banner.jpg" width="1672" height="941" alt="Vexora Marketplace: Shop online, anytime, anywhere. Start shopping" fetchpriority="high"></a>
+<div id="shop" class="filters">
+  <input id="q" type="search" placeholder="Search products" aria-label="Search products">
+</div>
+<div class="chips" id="cats" role="group" aria-label="Category"></div>
+<div class="grid" id="grid"><p>Loading products...</p></div>
+<p style="text-align:center"><button class="ghost" id="more" hidden>Show more</button></p>
+</main>
+<footer><span data-shop></span><span>Shop online, anytime, anywhere</span></footer>
+
+<dialog id="dlg" aria-labelledby="pname">
+  <button type="button" class="x" data-close aria-label="Close">&times;</button>
+  <div class="pics" id="pics"></div>
+  <div class="thumbs" id="thumbs" role="group" aria-label="More pictures"></div>
+  <h2 id="pname"></h2>
+  <p class="price" id="pprice"></p>
+  <h3>Product details</h3>
+  <p id="details"></p>
+  <label>Quantity<input id="qty" type="number" min="1" max="50" value="1" inputmode="numeric"></label>
+  <p class="actions2"><button type="button" class="ghost" id="add">Add to cart</button><button type="button" id="buy">Buy now</button></p>
+</dialog>
+
+<dialog id="cart" aria-labelledby="ctitle">
+  <button type="button" class="x" data-close aria-label="Close">&times;</button>
+  <h2 id="ctitle">Your cart</h2>
+  <div id="lines"></div>
+  <p class="total" id="total"></p>
+  <form id="form">
+    <h3>Delivery details</h3>
+    <label>Your name<input name="name" required maxlength="60" autocomplete="name"></label>
+    <label>Mobile / WhatsApp number<input name="phone" required inputmode="tel" pattern="[0-9+ \-]{10,16}" autocomplete="tel"></label>
+    <label>City<input name="city" required maxlength="40" autocomplete="address-level2"></label>
+    <label>Full address<textarea name="address" required maxlength="300" rows="2" autocomplete="street-address"></textarea></label>
+    <label>Note (size, colour etc.)<input name="note" maxlength="200"></label>
+    <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+    <p><button class="wide" id="send">Place order</button></p>
+  </form>
+</dialog>
+
+<dialog id="done" aria-labelledby="dtitle">
+  <h2 id="dtitle">Thank you! Your order is placed.</h2>
+  <p>Order number: <strong id="oid"></strong></p>
+  <p>Please keep this number. We will contact you to confirm the order.</p>
+  <p><button type="button" class="wide" data-close>Continue shopping</button></p>
+</dialog>
+
+<script type="module">
+import { db, doc, getDoc, $, esc, money, img, toast, api, SHOP_WHATSAPP, READY } from "./common.js";
+
+// Remember the employee link (?ref=101) for 30 days
+let ref = new URLSearchParams(location.search).get("ref");
+try {
+  if (ref) localStorage.setItem("ref", JSON.stringify({ id: ref, t: Date.now() }));
+  else { const s = JSON.parse(localStorage.getItem("ref")); if (s && Date.now() - s.t < 2592e6) ref = s.id; }
+} catch {}
+
+$("#wa").href = "https://wa.me/" + SHOP_WHATSAPP;
+// Show the employee's own WhatsApp on their link
+if (READY && /^[1-9]\d{0,5}$/.test(ref || "")) getDoc(doc(db, "wa", ref)).then(s => {
+  const n = String(s.data()?.phone || "").replace(/\D/g, "").replace(/^00/, "").replace(/^0/, "92");
+  if (n.length >= 11) $("#wa").href = "https://wa.me/" + n;
+}).catch(() => {});
+let all = [], shown = 40, current, cat = "", sending = false;
+let cart = {};
+try { cart = JSON.parse(localStorage.getItem("cart")) || {}; } catch {}
+
+const find = id => all.find(p => p.id === id);
+const picsOf = p => (p.imgs || (p.img ? [p.img] : [])).slice(0, 4);
+const clamp = n => Math.max(1, Math.min(50, Math.floor(+n) || 1));
+
+function save() {
+  try { localStorage.setItem("cart", JSON.stringify(cart)); } catch {}
+  $("#count").textContent = Object.values(cart).reduce((a, b) => a + b, 0);
+}
+
+function add(id, qty) {
+  if (!cart[id] && Object.keys(cart).length >= 20) { toast("The cart holds up to 20 different products"); return false; }
+  cart[id] = clamp((cart[id] || 0) + qty); save(); return true;
+}
+
+function drawCart() {
+  const ids = Object.keys(cart).filter(find);
+  $("#lines").innerHTML = ids.map(id => {
+    const p = find(id), v = picsOf(p)[0];
+    return `<div class="line">${v ? `<img src="${esc(img(v))}" alt="">` : `<div class="noimg"></div>`}
+      <div><strong>${esc(p.n)}</strong><span>${esc(money(p.p))}</span>
+        <div class="step"><button type="button" class="ghost" data-id="${esc(id)}" data-step="-1" aria-label="Less">&minus;</button><b>${cart[id]}</b><button type="button" class="ghost" data-id="${esc(id)}" data-step="1" aria-label="More">+</button><button type="button" class="link" data-id="${esc(id)}" data-remove>Remove</button></div>
+      </div></div>`;
+  }).join("") || "<p>Your cart is empty.</p>";
+  $("#total").textContent = ids.length ? "Total: " + money(ids.reduce((a, id) => a + find(id).p * cart[id], 0)) : "";
+  $("#form").hidden = !ids.length;
+}
+
+function draw() {
+  const q = $("#q").value.toLowerCase();
+  const list = all.filter(p => (!cat || p.cat === cat) && p.n.toLowerCase().includes(q));
+  $("#grid").innerHTML = list.slice(0, shown).map(p => `
+    <article class="item">
+      <button type="button" class="thumb" data-view="${esc(p.id)}" aria-label="View ${esc(p.n)}">${picsOf(p)[0] ? `<img loading="lazy" src="${esc(img(picsOf(p)[0]))}" alt="">` : `<span class="noimg"></span>`}</button>
+      <div><h3>${esc(p.n)}</h3><span class="price">${esc(money(p.p))}</span>
+      <button type="button" data-add="${esc(p.id)}">Add to cart</button>
+      <button type="button" class="ghost" data-view="${esc(p.id)}">View details</button></div>
+    </article>`).join("") || "<p>No products found.</p>";
+  $("#more").hidden = list.length <= shown;
+}
+
+function openProduct(id) {
+  current = find(id); if (!current) return;
+  const pics = picsOf(current);
+  $("#pname").textContent = current.n;
+  $("#pprice").textContent = money(current.p);
+  $("#pics").innerHTML = pics.map((v, i) => `<img src="${esc(img(v))}" alt="${esc(current.n)} picture ${i + 1}">`).join("");
+  $("#thumbs").innerHTML = pics.length > 1 ? pics.map((v, i) => `<button type="button" data-i="${i}" aria-label="Show picture ${i + 1}" aria-pressed="${!i}"><img src="${esc(img(v))}" alt=""></button>`).join("") : "";
+  $("#details").textContent = "Loading...";
+  getDoc(doc(db, "catalog", id))
+    .then(s => { if (current.id === id) $("#details").textContent = s.data()?.d || "No details added yet."; })
+    .catch(() => { if (current.id === id) $("#details").textContent = "Details did not load."; });
+  $("#qty").value = 1;
+  $("#dlg").showModal();
+  $("#pics").scrollLeft = 0; $("#dlg").scrollTop = 0;
+}
+
+const openCart = () => { drawCart(); $("#cart").showModal(); $("#cart").scrollTop = 0; };
+
+$("#grid").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.add && add(b.dataset.add, 1)) toast("Added to cart");
+  if (b.dataset.view) openProduct(b.dataset.view);
+};
+$("#add").onclick = () => { if (add(current.id, clamp($("#qty").value))) { $("#dlg").close(); toast("Added to cart"); } };
+$("#buy").onclick = () => { if (add(current.id, clamp($("#qty").value))) { $("#dlg").close(); openCart(); } };
+$("#cartbtn").onclick = openCart;
+$("#lines").onclick = e => {
+  const b = e.target.closest("button"); if (!b || sending) return;
+  const id = b.dataset.id;
+  if ("remove" in b.dataset) delete cart[id];
+  else cart[id] = clamp(cart[id] + Number(b.dataset.step));
+  save(); drawCart();
+};
+document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => b.closest("dialog").close());
+
+const mark = n => document.querySelectorAll("#thumbs button").forEach((b, i) => b.setAttribute("aria-pressed", i === n));
+$("#thumbs").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return;
+  $("#pics").scrollTo({ left: b.dataset.i * $("#pics").clientWidth, behavior: "smooth" });
+};
+// Keep the buttons in step when the customer swipes
+$("#pics").onscroll = () => mark(Math.round($("#pics").scrollLeft / ($("#pics").clientWidth || 1)));
+
+$("#q").oninput = () => { shown = 40; draw(); };
+$("#cats").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return;
+  cat = b.dataset.cat; shown = 40; draw();
+  document.querySelectorAll("#cats button").forEach(x => x.setAttribute("aria-pressed", x === b));
+};
+$("#more").onclick = () => { shown += 40; draw(); };
+
+$("#form").onsubmit = async e => {
+  e.preventDefault();
+  const items = Object.keys(cart).filter(find).map(pid => ({ pid, qty: cart[pid] }));
+  if (!items.length || sending) return;
+  sending = true; $("#send").disabled = true; $("#send").textContent = "Sending...";
+  try {
+    const d = Object.fromEntries(new FormData(e.target));
+    const r = await api({ action: "order", ...d, items, ref: ref || "" });
+    e.target.reset(); cart = {}; save(); $("#cart").close();
+    $("#oid").textContent = r.orderId; $("#done").showModal();
+  } catch (err) { toast(err.message); }
+  sending = false; $("#send").disabled = false; $("#send").textContent = "Place order";
+};
+
+save();
+if (!READY) $("#grid").innerHTML = "<p>The shop is being set up. Please order on WhatsApp.</p>";
+else try {
+  const snap = await getDoc(doc(db, "catalog", "main"));
+  all = Object.entries(snap.data()?.items || {}).map(([id, p]) => ({ id, ...p })).sort((a, b) => b.t - a.t);
+  const cats = [...new Set(all.map(p => p.cat).filter(Boolean))].sort();
+  $("#cats").innerHTML = cats.length ? ["", ...cats].map(c => `<button type="button" data-cat="${esc(c)}" aria-pressed="${!c}">${esc(c || "All")}</button>`).join("") : "";
+  Object.keys(cart).forEach(id => { if (!find(id)) delete cart[id]; else cart[id] = clamp(cart[id]); });
+  save(); draw();
+} catch (err) { $("#grid").innerHTML = "<p>Products did not load. Check your internet and refresh.</p>"; console.error(err); }
+</script>
+</body></html>
